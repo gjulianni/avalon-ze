@@ -135,7 +135,7 @@ import { useNavigate, useLocation } from 'react-router-dom';
               >
                 STORE
               </button>
-              <div className="w-full" onClick={() => setMobileMenuOpen(false)}>
+              <div className="w-full">
                 <SteamAuth />
               </div>
             </div>

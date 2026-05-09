@@ -6,12 +6,21 @@ interface User {
   avatar: string;
 }
 
+interface VipUser {
+  status: string;
+  group: string;
+  expiresAt: string;
+  durationDays: number;
+  createdAt: string;
+}
+
 interface AuthContextType {
   user: User | null;
   loading: boolean;
   logout: () => Promise<void>;
   loginUrl: string;
   isAdmin: boolean;
+  isVip: VipUser | null;
   refetchUser: () => Promise<void>;
 }
 
@@ -25,6 +34,7 @@ export const getAuthHeaders = (): HeadersInit => {
 export const AuthProvider = ({ children }: { children: ReactNode }) => {
   const [user, setUser] = useState<User | null>(null);
   const [isAdmin, setIsAdmin] = useState(false);
+  const [isVip, setIsVip] = useState<VipUser | null>(null);
   const [loading, setLoading] = useState(true);
 
    const checkAuth = async () => {
@@ -39,9 +49,11 @@ export const AuthProvider = ({ children }: { children: ReactNode }) => {
       if (data.loggedIn) {
         setUser(data.user);
         setIsAdmin(data.isAdmin || false);
+        setIsVip(data.isVip || null);
       } else {
         setUser(null);
         setIsAdmin(false);
+        setIsVip(null);
       }
     } catch (error) {
       console.error(error);
@@ -68,6 +80,7 @@ export const AuthProvider = ({ children }: { children: ReactNode }) => {
       setUser(null);
       sessionStorage.removeItem('sid');
       setIsAdmin(false);
+      setIsVip(null);
     } catch (error) {
       console.error(error);
     }
@@ -76,7 +89,7 @@ export const AuthProvider = ({ children }: { children: ReactNode }) => {
   const loginUrl = `${import.meta.env.VITE_BACKEND_URL}/api/auth/steam`;
 
   return (
-    <AuthContext.Provider value={{ user, loading, logout, loginUrl,refetchUser: checkAuth, isAdmin }}>
+    <AuthContext.Provider value={{ user, loading, logout, loginUrl,refetchUser: checkAuth, isAdmin, isVip }}>
       {children}
     </AuthContext.Provider>
   );

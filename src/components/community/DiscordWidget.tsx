@@ -26,7 +26,6 @@ export default function DiscordWidget({ serverId }: DiscordWidgetProps) {
           src={`https://discord.com/widget?id=${serverId}&theme=dark`} 
           width="100%" 
           height="100%" 
-          allowTransparency={true} 
           sandbox="allow-popups allow-popups-to-escape-sandbox allow-same-origin allow-scripts"
           className="absolute inset-0 border-none"
           title="Avalon Discord Widget"
