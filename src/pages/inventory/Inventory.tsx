@@ -30,6 +30,7 @@ interface InventoryItem {
   paintKit: number;
   wearFloat: number;
   seed: number;
+  isEquipped?: boolean;
 }
 
 const Inventory: React.FC = () => {
@@ -43,6 +44,7 @@ const Inventory: React.FC = () => {
   const [activeCategory, setActiveCategory] = useState('Tudo');
   const [selectedWeapon, setSelectedWeapon] = useState<WeaponBase | null>(null);
   const [isEquipping, setIsEquipping] = useState(false);
+  const [isQuickEquipping, setIsQuickEquipping] = useState(false);
 
   // Estados de Customização
   const [selectedSkin, setSelectedSkin] = useState<Skin | null>(null);
@@ -139,8 +141,47 @@ const Inventory: React.FC = () => {
   initArsenal();
 }, [authLoading, user]);
 
-  const handleEquip = async (weaponName: string, paintKit: string, float: number, seed: number, statTrak: boolean) => {
-    setIsEquipping(true);
+useEffect(() => {
+  const handleVisibilityChange = async () => {
+      // document.visibilityState === 'visible' garante que só vai rodar quando a aba estiver na tela
+      if (document.visibilityState === 'visible' && user) {
+        try {
+          const invRes = await fetch(`${import.meta.env.VITE_BACKEND_URL}/api/skins/inventory`, {
+            headers: getAuthHeaders(),
+            credentials: 'include',
+          });
+          
+          const invData = await invRes.json();
+
+          if (invData.success && Array.isArray(invData.inventory)) {
+            const invMapped = invData.inventory.reduce((acc: Record<string, InventoryItem>, item: InventoryItem) => {
+              acc[item.weaponName] = item;
+              return acc;
+            }, {});
+            
+            setUserInventory(invMapped);
+          }
+        } catch (error) {
+          console.error("Erro ao sincronizar inventário em background:", error);
+        }
+      }
+    };
+
+    // Fica 'à escuta' da mudança de visibilidade do documento
+    document.addEventListener('visibilitychange', handleVisibilityChange);
+
+    // Função de limpeza de memória do React
+    return () => {
+      document.removeEventListener('visibilitychange', handleVisibilityChange);
+    };
+  }, [user]);
+
+  const handleEquip = async (weaponName: string, paintKit: string, float: number, seed: number, statTrak: boolean, isQuick: boolean = false) => {
+    if (isQuick) {
+      setIsQuickEquipping(true);
+    } else {
+      setIsEquipping(true);
+    }
     try {
       await fetch(`${import.meta.env.VITE_BACKEND_URL}/api/skins/equip`, {
         method: 'POST',
@@ -158,16 +199,36 @@ const Inventory: React.FC = () => {
         })
       });
       
-      setUserInventory(prev => ({
-        ...prev,
-        [weaponName]: { weaponName, paintKit: Number(paintKit), wearFloat: float, seed }
-      }));
+      setUserInventory(prev => {
+  const newState = { ...prev };
+  
+  const isKnife = weaponName.startsWith('knife') || weaponName === 'bayonet';
+
+  if (isKnife) {
+    Object.keys(newState).forEach(key => {
+      if (key.startsWith('knife') || key === 'bayonet') {
+        newState[key] = { ...newState[key], isEquipped: false };
+      }
+    });
+  }
+
+  newState[weaponName] = { 
+    weaponName, 
+    paintKit: Number(paintKit), 
+    wearFloat: float, 
+    seed: Number(seed),
+    isEquipped: isKnife ? true : undefined 
+  };
+
+  return newState;
+});
       
       closeCustomizer();
     } catch (error) {
       alert("Erro ao sincronizar.");
     } finally {
       setIsEquipping(false);
+      setIsQuickEquipping(false);
     }
   };
 
@@ -250,19 +311,28 @@ const Inventory: React.FC = () => {
           </div>
         </header>
 
-        <div className={`grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-4 gap-6 transition-all duration-500 ${isEquipping ? 'opacity-30 blur-sm pointer-events-none' : ''}`}>
+<div className="relative w-full">
+        <div className={`grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-4 gap-6 transition-all duration-500 ${isQuickEquipping ? 'opacity-20 blur-md pointer-events-none scale-[0.98]' : 'opacity-100 blur-0 scale-100'}`}>
           {filteredWeapons.map((weapon) => {
-            const weaponKey = weapon.id.split('weapon_')[1];
+            const weaponKey = weapon.id.includes('weapon_') ? weapon.id.split('weapon_')[1] : weapon.id;
             const currentSkin = userInventory[weaponKey];
             const equippedSkinData = currentSkin 
               ? allSkins.find(s => Number(s.paint_index) === currentSkin.paintKit && s.weapon.id.includes(weaponKey))
               : null;
 
+            const isKnife = weaponKey.startsWith('knife') || weaponKey === 'bayonet';
+            const isEquippedKnife = isKnife && currentSkin?.isEquipped;
+
+            const hasCustomSkin = !!currentSkin;
+            const canQuickEquip = isKnife && hasCustomSkin && !isEquippedKnife;
+
             return (
               <div 
                 key={weapon.id}
                 onClick={() => setSelectedWeapon(weapon)}
-                className="card-glass p-6 rounded-lg glow-border-hover cursor-pointer relative group animate-fade-in"
+                className={`card-glass p-6 rounded-lg glow-border-hover cursor-pointer relative group animate-fade-in ${
+        isEquippedKnife ? 'border-avalon-blue shadow-[0_0_15px_rgba(91,200,232,0.15)]' : ''
+      }`}
               >
                 <div className="absolute top-3 left-3 flex items-center gap-2">
                   <div className={`w-1.5 h-1.5 rounded-full ${currentSkin ? 'bg-avalon-blue shadow-[0_0_8px_#5bc8e8]' : 'bg-white/10'}`} />
@@ -270,6 +340,35 @@ const Inventory: React.FC = () => {
                     {currentSkin ? 'Custom' : 'Stock'}
                   </span>
                 </div>
+                {isEquippedKnife && (
+        <div className="absolute top-3 right-3 bg-avalon-cyan/20 border border-avalon-cyan/50 text-avalon-cyan text-[14px] font-bold px-3 py-1 rounded tracking-widest shadow-[0_0_10px_rgba(91,200,232,0.3)]">
+          EQUIPADA
+        </div>
+      )}
+
+      {canQuickEquip && (
+        <button
+          onClick={(e) => {
+            e.stopPropagation(); 
+            if (currentSkin) {
+              handleEquip(
+                currentSkin.weaponName, 
+                String(currentSkin.paintKit), 
+                currentSkin.wearFloat, 
+                currentSkin.seed, 
+                false,
+                true
+              );
+            }
+          }}
+          className="absolute -top-3 -right-3 z-20 bg-zinc-900 border border-white/10 hover:border-avalon-blue hover:bg-avalon-blue/20 text-white/50 hover:text-avalon-blue text-[10px] font-bold px-3 py-1.5 rounded-lg tracking-[0.2em] transition-all duration-300 shadow-xl flex items-center gap-1.5 hover:scale-105"
+        >
+          <svg className="w-3 h-3" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+            <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M8 7h12m0 0l-4-4m4 4l-4 4m0 6H4m0 0l4 4m-4-4l4-4"></path>
+          </svg>
+          EQUIPAR
+        </button>
+      )}
 
                 <div className="h-32 flex items-center justify-center mb-4 transition-transform duration-500 group-hover:scale-110">
                   <img src={equippedSkinData ? equippedSkinData.image : weapon.image} alt={weapon.name} className="max-w-full max-h-full object-contain drop-shadow-2xl" />
@@ -285,6 +384,30 @@ const Inventory: React.FC = () => {
             );
           })}
         </div>
+        {isQuickEquipping && (
+    <div className="fixed inset-0 z-[100] flex flex-col items-center justify-center pointer-events-none animate-fade-in">
+      
+      {/* Spinner High-Tech duplo */}
+      <div className="relative flex items-center justify-center mb-6">
+        {/* Anel Externo Rápido */}
+        <div className="w-16 h-16 border-4 border-white/5 border-t-avalon-blue rounded-full animate-spin shadow-[0_0_30px_rgba(91,200,232,0.4)]"></div>
+        {/* Anel Interno Lento e Reverso */}
+        <div className="w-8 h-8 border-4 border-avalon-blue/10 border-b-avalon-blue rounded-full animate-spin absolute" style={{ animationDirection: 'reverse', animationDuration: '1.5s' }}></div>
+      </div>
+      
+      {/* Textos de Feedback */}
+      <div className="flex flex-col items-center text-center px-6 py-4 bg-avalon-black/40 backdrop-blur-sm rounded-xl border border-white/5">
+        <h3 className="text-avalon-blue text-[12px] sm:text-[14px] font-mono tracking-[0.3em] font-extrabold uppercase animate-pulse drop-shadow-[0_0_10px_rgba(91,200,232,0.5)]">
+          Sincronizando Arsenal
+        </h3>
+        <p className="text-white/40 text-[9px] font-mono tracking-[0.2em] mt-2 uppercase">
+          Enviando dados para o servidor...
+        </p>
+      </div>
+
+    </div>
+  )}
+</div>
 
         {selectedWeapon && (
           <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/95 backdrop-blur-md animate-fade-in">
@@ -374,7 +497,10 @@ const Inventory: React.FC = () => {
 
                         <button 
                           disabled={isEquipping}
-                          onClick={() => handleEquip(selectedWeapon.id.split('weapon_')[1], selectedSkin.paint_index, tempFloat, tempSeed, tempStatTrak)}
+                          onClick={() => {
+  const safeId = selectedWeapon.id.includes('weapon_') ? selectedWeapon.id.split('weapon_')[1] : selectedWeapon.id;
+  handleEquip(safeId, selectedSkin.paint_index, tempFloat, tempSeed, tempStatTrak);
+}}
                           className="btn-primary w-full group mt-4"
                         >
                           <span className="group-hover:tracking-[0.2em] transition-all">
