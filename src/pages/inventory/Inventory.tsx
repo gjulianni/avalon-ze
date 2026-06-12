@@ -55,7 +55,7 @@ const Inventory: React.FC = () => {
 
  const [userInventory, setUserInventory] = useState<Record<2 | 3, Record<string, InventoryItem>>>({ 2: {}, 3: {} });
   const [activeTeam, setActiveTeam] = useState<2 | 3>(3);
-  
+  const [userMusic, setUserMusic] = useState<Record<2 | 3, number | null>>({ 2: null, 3: null }); 
   
 
   // Estados de UI
@@ -108,7 +108,7 @@ const Inventory: React.FC = () => {
     setTempNameTag('');
   };
 
-  const categories = ['Tudo', 'Rifles', 'Pistols', 'SMGs', 'Heavy', 'Knives', 'Gloves'];
+  const categories = ['Tudo', 'Rifles', 'Pistols', 'SMGs', 'Heavy', 'Knives', 'Gloves', 'Music Kits'];
 
   const filteredWeapons = baseWeapons.filter(w => {
     if (activeCategory === 'Tudo') return true;
@@ -123,14 +123,22 @@ const Inventory: React.FC = () => {
   });
 
 const parseInventoryData = (invData: any) => {
-    if (invData.success && Array.isArray(invData.inventory)) {
-      const invMapped: Record<2 | 3, Record<string, InventoryItem>> = { 2: {}, 3: {} };
-      invData.inventory.forEach((item: InventoryItem) => {
-        if (item.team === 2 || item.team === 3) {
-          invMapped[item.team as 2 | 3][item.weaponName] = item;
-        }
-      });
-      setUserInventory(invMapped);
+    if (invData.success) {
+      if (Array.isArray(invData.inventory)) {
+        const invMapped: Record<2 | 3, Record<string, InventoryItem>> = { 2: {}, 3: {} };
+        invData.inventory.forEach((item: InventoryItem) => {
+          if (item.team === 2 || item.team === 3) {
+            invMapped[item.team as 2 | 3][item.weaponName] = item;
+          }
+        });
+        setUserInventory(invMapped);
+      }
+      if (invData.activeMusic) {
+        setUserMusic({
+          2: invData.activeMusic[2] || null,
+          3: invData.activeMusic[3] || null
+        });
+      }
     }
   };
 
@@ -138,23 +146,65 @@ const parseInventoryData = (invData: any) => {
     const initArsenal = async () => {
       if (authLoading || !user) return;
       try {
-        const [skinsRes, weaponsRes, stickersRes] = await Promise.all([
+        const [skinsRes, weaponsRes, stickersRes, musicRes] = await Promise.all([
           fetch('https://raw.githubusercontent.com/ByMykel/CSGO-API/main/public/api/en/skins.json'),
           fetch('https://raw.githubusercontent.com/ByMykel/CSGO-API/main/public/api/en/base_weapons.json'),
-          fetch('https://raw.githubusercontent.com/ByMykel/CSGO-API/main/public/api/en/stickers.json')
+          fetch('https://raw.githubusercontent.com/ByMykel/CSGO-API/main/public/api/en/stickers.json'),
+          fetch('https://raw.githubusercontent.com/ByMykel/CSGO-API/main/public/api/en/music_kits.json')
         ]);
 
         const skinsData = await skinsRes.json();
         const weaponsData = await weaponsRes.json();
         const stickersData = await stickersRes.json();
-        const completeSkinsList = skinsData.filter((skin: any) => skin.paint_index);
+        const musicData = await musicRes.json();
+        let completeSkinsList = skinsData.filter((skin: any) => skin.paint_index);
+
+        const gloveBasesMap = new Map<string, WeaponBase>();
+        completeSkinsList.forEach((skin: any) => {
+          if (skin.category?.name === 'Gloves' && skin.weapon) {
+            if (!gloveBasesMap.has(skin.weapon.id)) {
+              gloveBasesMap.set(skin.weapon.id, {
+                id: skin.weapon.id, 
+                name: skin.weapon.name,
+                description: 'Luvas Customizadas',
+                category: { id: 'sfui_invpanel_filter_gloves', name: 'Gloves' },
+                image: skin.image 
+              });
+            }
+          }
+        });
+
+        const mappedMusicKits = musicData.map((m: any) => ({
+          id: m.id,
+          name: `Trilha Sonora | ${m.name}`,
+          paint_index: m.id.replace(/\D/g, ''), 
+          image: m.image,
+          weapon: { id: 'weapon_musickit', name: 'Trilhas Sonoras' },
+          rarity: { color: '#4b69ff', name: 'High Grade' },
+          min_float: 0,
+          max_float: 0,
+          stattrak: false
+        }));
+
+        const musicWeaponBase: WeaponBase = {
+          id: 'weapon_musickit',
+          name: 'Trilhas Sonoras',
+          description: 'Music Kits Globais',
+          category: { id: 'music', name: 'Music Kits' },
+          image: mappedMusicKits[0]?.image || '' 
+        };
+
+       const filteredWeaponsData = weaponsData.filter((w: any) => w.category?.name !== 'Gloves');
+        const finalBaseWeapons = [...filteredWeaponsData, ...Array.from(gloveBasesMap.values()), musicWeaponBase];
+        
+        completeSkinsList = [...completeSkinsList, ...mappedMusicKits];
 
         const invRes = await fetch(`${import.meta.env.VITE_BACKEND_URL}/api/skins/inventory`, { headers: getAuthHeaders(), credentials: 'include' });
         const invData = await invRes.json();
 
         parseInventoryData(invData);
         setAllSkins(completeSkinsList); 
-        setBaseWeapons(weaponsData);
+        setBaseWeapons(finalBaseWeapons);
         setAllStickers(stickersData);
         setLoading(false);
       } catch (error) { console.error("Erro ao inicializar:", error); setLoading(false); }
@@ -162,7 +212,7 @@ const parseInventoryData = (invData: any) => {
     initArsenal();
   }, [authLoading, user]);
 
-  useEffect(() => {
+useEffect(() => {
     const handleVisibilityChange = async () => {
       if (document.visibilityState === 'visible' && user) {
         try {
@@ -184,6 +234,25 @@ const handleEquip = async (
     nameTagStr: string | null = null,
     isQuick: boolean = false
   ) => {
+
+    if (weaponName === 'musickit') {
+      if (isQuick) setIsQuickEquipping(true); else setIsEquipping(true);
+      try {
+        await fetch(`${import.meta.env.VITE_BACKEND_URL}/api/skins/equip-music`, {
+          method: 'POST',
+          credentials: 'include',
+          headers: { 'Content-Type': 'application/json', ...getAuthHeaders() },
+          body: JSON.stringify({ musicId: Number(paintKit), team: activeTeam })
+        });
+        
+        setUserMusic(prev => ({ ...prev, [activeTeam]: Number(paintKit) }));
+        closeCustomizer();
+        showNotification("Trilha sonora equipada com sucesso!");
+      } catch (error) { alert("Erro ao sincronizar Trilha Sonora."); } 
+      finally { setIsEquipping(false); setIsQuickEquipping(false); }
+      return;
+    }
+
     if (isQuick) setIsQuickEquipping(true); else setIsEquipping(true);
     try {
       await fetch(`${import.meta.env.VITE_BACKEND_URL}/api/skins/equip`, {
@@ -200,6 +269,7 @@ const handleEquip = async (
    setUserInventory(prev => {
         const newState = { 2: { ...prev[2] }, 3: { ...prev[3] } } as Record<2 | 3, Record<string, InventoryItem>>;
         const isKnife = weaponName.startsWith('knife') || weaponName === 'bayonet';
+        const isGlove = weaponName.includes('gloves') || weaponName.includes('handwraps');
 
         if (isKnife) {
           Object.keys(newState[activeTeam]).forEach(key => {
@@ -209,11 +279,19 @@ const handleEquip = async (
           });
         }
 
+        if (isGlove) {
+          Object.keys(newState[activeTeam]).forEach(key => {
+            if (key.includes('gloves') || key.includes('handwraps')) {
+              newState[activeTeam][key] = { ...newState[activeTeam][key], isEquipped: false };
+            }
+          });
+        }
+
         newState[activeTeam][weaponName] = { 
           ...(newState[activeTeam][weaponName] || {}),
           weaponName, paintKit: Number(paintKit), wearFloat: float, seed: Number(seed), team: activeTeam,
           nameTag: nameTagStr,
-          isEquipped: isKnife ? true : undefined 
+          isEquipped: (isKnife || isGlove) ? true : undefined
         };
         return newState;
       });
@@ -406,55 +484,72 @@ const handleEquip = async (
 <div className="relative w-full">
         <div className={`grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-4 gap-6 transition-all duration-500 ${isQuickEquipping ? 'opacity-20 blur-md pointer-events-none scale-[0.98]' : 'opacity-100 blur-0 scale-100'}`}>
           {filteredWeapons.map((weapon) => {
-            const weaponKey = weapon.id.includes('weapon_') ? weapon.id.split('weapon_')[1] : weapon.id;
-            
-            // 🚨 Lê o inventário do TIME ATIVO
-            const currentSkin = userInventory[activeTeam][weaponKey];
-            
-            const equippedSkinData = currentSkin 
-              ? allSkins.find(s => Number(s.paint_index) === currentSkin.paintKit && s.weapon.id.includes(weaponKey))
-              : null;
+              const weaponKey = weapon.id.includes('weapon_') ? weapon.id.split('weapon_')[1] : weapon.id;
+              const isMusic = weapon.category.name === 'Music Kits';
+              
+              let equippedSkinData = null;
+              let isEquippedSpecial = false;
+              let hasCustomSkin = false;
+              let canQuickEquip = false;
+              let displaySkinName = 'PADRÃO';
 
-            const isKnife = weaponKey.startsWith('knife') || weaponKey === 'bayonet';
-            const isEquippedKnife = isKnife && currentSkin?.isEquipped;
-            const hasCustomSkin = !!currentSkin;
-            const canQuickEquip = isKnife && hasCustomSkin && !isEquippedKnife;
+              if (isMusic) {
+                const currentMusicId = userMusic[activeTeam];
+                hasCustomSkin = currentMusicId !== null && currentMusicId > 0;
+                isEquippedSpecial = hasCustomSkin; // Música equipada sempre fica "highlighted"
+                equippedSkinData = hasCustomSkin ? allSkins.find(s => Number(s.paint_index) === currentMusicId && s.weapon.id === weapon.id) : null;
+                if (equippedSkinData) displaySkinName = equippedSkinData.name.split('|')[1] || equippedSkinData.name;
+              } else {
+                const currentSkin = userInventory[activeTeam][weaponKey];
+                equippedSkinData = currentSkin ? allSkins.find(s => Number(s.paint_index) === currentSkin.paintKit && s.weapon.id.includes(weaponKey)) : null;
+                const isKnife = weaponKey.startsWith('knife') || weaponKey === 'bayonet';
+                const isGlove = weapon.category.name === 'Gloves';
 
-            return (
-             <div 
-                key={weapon.id} 
-                onClick={() => setSelectedWeapon(weapon)} 
-                className={`card-glass p-6 rounded-lg cursor-pointer relative group animate-fade-in 
-                  ${!isEquippedKnife ? 'glow-border-hover' : ''} 
-                  ${isEquippedKnife ? (activeTeam === 3 ? 'border-avalon-blue shadow-[0_0_15px_rgba(91,200,232,0.2)]' : 'border-red-500 shadow-[0_0_15px_rgba(239,68,68,0.2)]') : ''}
-                `}
-              >
-                <div className="absolute top-3 left-3 flex items-center gap-2">
-                  <div className={`w-1.5 h-1.5 rounded-full ${currentSkin ? (activeTeam === 3 ? 'bg-avalon-blue shadow-[0_0_8px_#5bc8e8]' : 'bg-red-500 shadow-[0_0_8px_#ef4444]') : 'bg-white/10'}`} />
-                  <span className="text-[9px] font-mono uppercase tracking-widest opacity-40">{currentSkin ? 'Custom' : 'Stock'}</span>
-                </div>
-                {isEquippedKnife && (
-                  <div className={`absolute top-3 right-3 text-[14px] font-bold px-3 py-1 rounded tracking-widest ${activeTeam === 3 ? 'bg-avalon-cyan/20 border-avalon-cyan/50 text-avalon-cyan shadow-[0_0_10px_rgba(91,200,232,0.3)]' : 'bg-red-500/20 border-red-500/50 text-red-500 shadow-[0_0_10px_rgba(239,68,68,0.3)]'}`}>
-                    EQUIPADA {activeTeam === 3 ? 'CT' : 'TR'}
+                isEquippedSpecial = (isKnife || isGlove) && !!currentSkin?.isEquipped;
+                hasCustomSkin = !!currentSkin;
+                canQuickEquip = (isKnife || isGlove) && hasCustomSkin && !isEquippedSpecial;
+                if (equippedSkinData) displaySkinName = equippedSkinData.name.split('|')[1]?.trim() || equippedSkinData.name;
+              }
+
+              return (
+               <div 
+                  key={weapon.id} 
+                  onClick={() => setSelectedWeapon(weapon)} 
+                  className={`card-glass p-6 rounded-lg cursor-pointer relative group animate-fade-in 
+                    ${!isEquippedSpecial ? 'glow-border-hover' : ''} 
+                    ${isEquippedSpecial ? (activeTeam === 3 ? 'border-avalon-blue shadow-[0_0_15px_rgba(91,200,232,0.2)]' : 'border-red-500 shadow-[0_0_15px_rgba(239,68,68,0.2)]') : ''}
+                  `}
+                >
+                  <div className="absolute top-3 left-3 flex items-center gap-2">
+                    <div className={`w-1.5 h-1.5 rounded-full ${hasCustomSkin ? (activeTeam === 3 ? 'bg-avalon-blue shadow-[0_0_8px_#5bc8e8]' : 'bg-red-500 shadow-[0_0_8px_#ef4444]') : 'bg-white/10'}`} />
+                    <span className="text-[9px] font-mono uppercase tracking-widest opacity-40">{hasCustomSkin ? 'Custom' : 'Stock'}</span>
                   </div>
-                )}
-                {canQuickEquip && (
-                  <button onClick={(e) => { e.stopPropagation(); if (currentSkin) handleEquip(currentSkin.weaponName, String(currentSkin.paintKit), currentSkin.wearFloat, currentSkin.seed, false, currentSkin.nameTag || null, true) }} className="absolute -top-3 -right-3 z-20 bg-zinc-900 border border-white/10 hover:border-avalon-blue hover:bg-avalon-blue/20 text-white/50 hover:text-avalon-blue text-[10px] font-bold px-3 py-1.5 rounded-lg tracking-[0.2em] transition-all duration-300 shadow-xl flex items-center gap-1.5 hover:scale-105">
-                    <svg className="w-3 h-3" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M8 7h12m0 0l-4-4m4 4l-4 4m0 6H4m0 0l4 4m-4-4l4-4"></path></svg>
-                    EQUIPAR
-                  </button>
-                )}
-                <div className="h-32 flex items-center justify-center mb-4 transition-transform duration-500 group-hover:scale-110">
-                  <img src={equippedSkinData ? equippedSkinData.image : weapon.image} alt={weapon.name} className="max-w-full max-h-full object-contain drop-shadow-2xl" />
+                  {isEquippedSpecial && (
+                    <div className={`absolute top-3 right-3 text-[14px] font-bold px-3 py-1 rounded tracking-widest ${activeTeam === 3 ? 'bg-avalon-cyan/20 border-avalon-cyan/50 text-avalon-cyan shadow-[0_0_10px_rgba(91,200,232,0.3)]' : 'bg-red-500/20 border-red-500/50 text-red-500 shadow-[0_0_10px_rgba(239,68,68,0.3)]'}`}>
+                      EQUIPADA {activeTeam === 3 ? 'CT' : 'TR'}
+                    </div>
+                  )}
+                  {canQuickEquip && !isMusic && (
+                    <button onClick={(e) => { 
+                      e.stopPropagation(); 
+                      const currentSkin = userInventory[activeTeam][weaponKey];
+                      if (currentSkin) handleEquip(currentSkin.weaponName, String(currentSkin.paintKit), currentSkin.wearFloat, currentSkin.seed, false, currentSkin.nameTag || null, true) 
+                    }} className="absolute -top-3 -right-3 z-20 bg-zinc-900 border border-white/10 hover:border-avalon-blue hover:bg-avalon-blue/20 text-white/50 hover:text-avalon-blue text-[10px] font-bold px-3 py-1.5 rounded-lg tracking-[0.2em] transition-all duration-300 shadow-xl flex items-center gap-1.5 hover:scale-105">
+                      <svg className="w-3 h-3" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M8 7h12m0 0l-4-4m4 4l-4 4m0 6H4m0 0l4 4m-4-4l4-4"></path></svg>
+                      EQUIPAR
+                    </button>
+                  )}
+                  <div className="h-32 flex items-center justify-center mb-4 transition-transform duration-500 group-hover:scale-110">
+                    <img src={equippedSkinData ? equippedSkinData.image : weapon.image} alt={weapon.name} className="max-w-full max-h-full object-contain drop-shadow-2xl" />
+                  </div>
+                  <div className="border-t border-white/5 pt-4 text-center">
+                    <h3 className="text-xs font-bold tracking-widest uppercase text-white/90">{weapon.name}</h3>
+                    <p className={`text-[9px] font-mono mt-1 truncate ${activeTeam === 3 ? 'text-avalon-cyan' : 'text-red-400'}`}>{displaySkinName}</p>
+                  </div>
                 </div>
-                <div className="border-t border-white/5 pt-4 text-center">
-                  <h3 className="text-xs font-bold tracking-widest uppercase text-white/90">{weapon.name}</h3>
-                  <p className={`text-[9px] font-mono mt-1 truncate ${activeTeam === 3 ? 'text-avalon-cyan' : 'text-red-400'}`}>{equippedSkinData ? equippedSkinData.name.split('|')[1] : 'SKIN PADRÃO'}</p>
-                </div>
-              </div>
-            );
-          })}
-        </div>
+              );
+            })}
+          </div>
         {isQuickEquipping && (
     <div className="fixed inset-0 z-[100] flex flex-col items-center justify-center pointer-events-none animate-fade-in">
       <div className="relative flex items-center justify-center mb-6">
@@ -488,7 +583,7 @@ const handleEquip = async (
     Pinturas
   </button>
   
-  {!(selectedWeapon.id.startsWith('weapon_knife') || selectedWeapon.id === 'weapon_bayonet') && (
+  {!(selectedWeapon.id.startsWith('weapon_knife') || selectedWeapon.id === 'weapon_bayonet' || selectedWeapon.category.name === 'Gloves' || selectedWeapon.category.name === 'Music Kits' || selectedWeapon.category.name === 'Knives') && (
     <button 
       onClick={() => {
         if (isVip) {
@@ -530,7 +625,12 @@ const handleEquip = async (
                           <div key={skin.id} onClick={() => handleSelectSkin(skin)} className={`bg-white/5 p-3 rounded border-none outline-none transition-all cursor-pointer flex flex-col items-center relative group ${selectedSkin?.id === skin.id ? (activeTeam === 3 ? 'border-avalon-blue bg-avalon-blue/10 shadow-[0_0_20px_rgba(91,200,232,0.1)]' : 'border-red-500 bg-red-500/10 shadow-[0_0_20px_rgba(239,68,68,0.1)]') : 'border-white/5 hover:border-white/20'}`}>
                             <div className="absolute bottom-0 right-0 w-full h-0.5 border-none outline-none" style={{ backgroundColor: skin.rarity.color }} />
                             <img src={skin.image} className="h-16 mb-2 drop-shadow-lg group-hover:scale-110 transition-transform" />
-                            <p className="text-[11px] font-bold truncate w-full text-center opacity-80 uppercase tracking-tighter">{skin.name.split('|')[1]?.trim()}</p>
+                           <p className="text-[10px] font-bold truncate w-full text-center opacity-80 uppercase tracking-tighter">
+  {selectedWeapon.category.name === 'Music Kits' 
+    ? skin.name.replace('Trilha Sonora | ', '') 
+    : (skin.name.split('|')[1]?.trim() || skin.name)
+  }
+</p>
                           </div>
                         ))}
                       </div>
@@ -544,46 +644,51 @@ const handleEquip = async (
                             <div className={`absolute -bottom-2 left-1/2 -translate-x-1/2 w-24 h-0.5 bg-gradient-to-r from-transparent to-transparent ${activeTeam === 3 ? 'via-avalon-blue' : 'via-red-500'}`} />
                           </div>
 
-                          <div className="space-y-6">
-                            <div>
-                              <div className="flex justify-between text-[9px] mb-2 font-mono tracking-widest uppercase"><span className="opacity-40">Wear Float</span><span style={{ color: getWearName(tempFloat).color }}>{getWearName(tempFloat).text}</span></div>
-                              <input type="range" min={selectedSkin.min_float} max={selectedSkin.max_float} step="0.0001" value={tempFloat} onChange={(e) => setTempFloat(parseFloat(e.target.value))} className={`w-full cursor-pointer h-1 bg-white/10 rounded-lg appearance-none ${activeTeam === 3 ? 'accent-avalon-blue' : 'accent-red-500'}`} />
-                              <div className={`text-center text-[10px] mt-2 font-mono tracking-widest ${activeTeam === 3 ? 'text-avalon-blue/50' : 'text-red-500/50'}`}>{tempFloat.toFixed(5)}</div>
-                            </div>
-                            <div>
-                              <div className="flex justify-between text-[9px] mb-2 font-mono tracking-widest uppercase"><span className="opacity-40">Paint Seed</span><span className="text-white/80">{tempSeed}</span></div>
-                              <input type="range" min="0" max="1000" step="1" value={tempSeed} onChange={(e) => setTempSeed(parseInt(e.target.value))} className={`w-full cursor-pointer h-1 bg-white/10 rounded-lg appearance-none ${activeTeam === 3 ? 'accent-avalon-blue' : 'accent-red-500'}`} />
-                            </div>
+                         <div className="space-y-6 flex-1">
+                            {/* 🚨 Esconde Sliders se for Trilha Sonora */}
+                            {selectedWeapon.category.name !== 'Music Kits' && (
+                              <>
+                                <div>
+                                  <div className="flex justify-between text-[9px] mb-2 font-mono tracking-widest uppercase"><span className="opacity-40">Wear Float</span><span style={{ color: getWearName(tempFloat).color }}>{getWearName(tempFloat).text}</span></div>
+                                  <input type="range" min={selectedSkin.min_float} max={selectedSkin.max_float} step="0.0001" value={tempFloat} onChange={(e) => setTempFloat(parseFloat(e.target.value))} className={`w-full cursor-pointer h-1 bg-white/10 rounded-lg appearance-none ${activeTeam === 3 ? 'accent-avalon-blue' : 'accent-red-500'}`} />
+                                  <div className={`text-center text-[10px] mt-2 font-mono tracking-widest ${activeTeam === 3 ? 'text-avalon-blue/50' : 'text-red-500/50'}`}>{tempFloat.toFixed(5)}</div>
+                                </div>
+                                <div>
+                                  <div className="flex justify-between text-[9px] mb-2 font-mono tracking-widest uppercase"><span className="opacity-40">Paint Seed</span><span className="text-white/80">{tempSeed}</span></div>
+                                  <input type="range" min="0" max="1000" step="1" value={tempSeed} onChange={(e) => setTempSeed(parseInt(e.target.value))} className={`w-full cursor-pointer h-1 bg-white/10 rounded-lg appearance-none ${activeTeam === 3 ? 'accent-avalon-blue' : 'accent-red-500'}`} />
+                                </div>
 
-                            {selectedSkin.stattrak && (
-                              <div className="flex items-center justify-between p-3 bg-white/5 rounded-lg border border-white/5">
-                                <span className="text-[9px] font-mono opacity-40 uppercase tracking-widest">StatTrak™ Module</span>
-                                <button onClick={() => setTempStatTrak(!tempStatTrak)} className={`w-8 h-4 rounded-full relative transition-all ${tempStatTrak ? 'bg-orange-500 shadow-[0_0_10px_rgba(249,115,22,0.4)]' : 'bg-white/10'}`}>
-                                  <div className={`absolute top-0.5 w-3 h-3 bg-white rounded-full transition-all ${tempStatTrak ? 'left-4.5' : 'left-0.5'}`} />
-                                </button>
-                              </div>
+                                {selectedSkin.stattrak && (
+                                  <div className="flex items-center justify-between p-3 bg-white/5 rounded-lg border border-white/5">
+                                    <span className="text-[9px] font-mono opacity-40 uppercase tracking-widest">StatTrak™ Module</span>
+                                    <button onClick={() => setTempStatTrak(!tempStatTrak)} className={`w-8 h-4 rounded-full relative transition-all ${tempStatTrak ? 'bg-orange-500 shadow-[0_0_10px_rgba(249,115,22,0.4)]' : 'bg-white/10'}`}>
+                                      <div className={`absolute top-0.5 w-3 h-3 bg-white rounded-full transition-all ${tempStatTrak ? 'left-4.5' : 'left-0.5'}`} />
+                                    </button>
+                                  </div>
+                                )}
+
+                                <div className="p-3 bg-white/5 rounded-lg border border-white/5 flex flex-col gap-2">
+                                  <span className="text-[9px] font-mono opacity-40 uppercase tracking-widest">Etiqueta de Nome (NameTag)</span>
+                                  <input 
+                                    type="text" 
+                                    maxLength={20}
+                                    placeholder="Digite o nome da sua skin" 
+                                    value={tempNameTag}
+                                    onChange={(e) => setTempNameTag(e.target.value)}
+                                    className={`w-full bg-black/40 border border-white/10 rounded px-3 py-1.5 text-[11px] font-mono focus:outline-none transition-all uppercase tracking-wider 
+                                      ${activeTeam === 3 ? 'text-avalon-blue focus:border-avalon-blue/40' : 'text-red-400 focus:border-red-500/40'}`}
+                                  />
+                                </div>
+                              </>
                             )}
 
-                            <div className="p-3 bg-white/5 rounded-lg border border-white/5 flex flex-col gap-2">
-                              <span className="text-[9px] font-mono opacity-40 uppercase tracking-widest">Etiqueta de Nome (NameTag)</span>
-                              <input 
-                                type="text" 
-                                maxLength={20}
-                                placeholder="Digite o nome da sua skin" 
-                                value={tempNameTag}
-                                onChange={(e) => setTempNameTag(e.target.value)}
-                                className={`w-full bg-black/40 border border-white/10 rounded px-3 py-1.5 text-[11px] font-mono focus:outline-none transition-all uppercase tracking-wider 
-                                  ${activeTeam === 3 ? 'text-avalon-blue focus:border-avalon-blue/40' : 'text-red-400 focus:border-red-500/40'}`}
-                              />
-                            </div>
-
-                           <button 
+                            <button 
                               disabled={isEquipping} 
                               onClick={() => { 
                                 const safeId = selectedWeapon.id.includes('weapon_') ? selectedWeapon.id.split('weapon_')[1] : selectedWeapon.id; 
                                 handleEquip(safeId, selectedSkin.paint_index, tempFloat, tempSeed, tempStatTrak, tempNameTag); 
                               }} 
-                              className={`w-full group mt-4 font-bold py-3 uppercase text-[12px] tracking-widest rounded-lg transition-all ${activeTeam === 3 ? 'bg-avalon-cyan/80 hover:bg-avalon-cyan text-white shadow-[0_0_15px_rgba(91,200,232,0.3)]' : 'bg-tr-500 hover:bg-tr-600 text-white shadow-[0_0_15px_rgba(239,68,68,0.3)]'}`}
+                              className={`w-full group mt-auto font-bold py-3 uppercase text-[12px] tracking-widest rounded-lg transition-all ${activeTeam === 3 ? 'bg-avalon-cyan/80 hover:bg-avalon-cyan text-white shadow-[0_0_15px_rgba(91,200,232,0.3)]' : 'bg-tr-500 hover:bg-tr-600 text-white shadow-[0_0_15px_rgba(239,68,68,0.3)]'}`}
                             >
                               <span className="group-hover:tracking-[0.2em] transition-all">{isEquipping ? 'SINCRONIZANDO...' : 'EQUIPAR AGORA'}</span>
                             </button>
@@ -600,7 +705,7 @@ const handleEquip = async (
                 )}
 
                 {/* ABA DE STICKERS */}
-                {activeTab === 'stickers' && !(selectedWeapon.id.startsWith('weapon_knife') || selectedWeapon.id === 'weapon_bayonet') && (
+                {activeTab === 'stickers' && !(selectedWeapon.id.startsWith('weapon_knife') || selectedWeapon.id === 'weapon_bayonet' || selectedWeapon.category.name === 'Gloves') && (
                   <>
                     <div className="flex-1 flex flex-col min-h-0">
                       <div className="mb-4 relative shrink-0">
