@@ -1,5 +1,4 @@
 import { BrowserRouter as Router, Route, Routes } from "react-router-dom";
-import Store from "./pages/store/Store";
 import Home from "./pages/home/Home";
 import { AuthProvider } from "./contexts/AuthContext";
 import Inventory from "./pages/inventory/Inventory";
@@ -8,6 +7,7 @@ import AuthCallback from "./pages/authCallback/AuthCallback";
 import QuestsPage from "./pages/quests/QuestsPage";
 
 import { Toaster } from "react-hot-toast";
+import Maintenance from "./pages/store/Maintenance";
 
 
 function App() {
@@ -51,7 +51,7 @@ function App() {
       />
           <AuthProvider>
           <Routes>
-            <Route path="/store" element={<Store />} />
+            <Route path="/store" element={<Maintenance />} />
             <Route path="/home" element={<Home />} />
             <Route 
         path="/inventory" 

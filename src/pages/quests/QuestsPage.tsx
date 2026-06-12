@@ -288,6 +288,19 @@ const handleClaim = async (playerQuestId: number) => {
     ? quests 
     : quests.filter(quest => activeFilterData?.types.includes(quest.type));
 
+    const sortedQuests = [...filteredQuests].sort((a, b) => {
+  
+    const isAEvent = a.rewardItem !== null ? -1 : 0;
+    const isBEvent = b.rewardItem !== null ? -1 : 0;
+    
+    if (isAEvent !== isBEvent) return isAEvent - isBEvent;
+
+    const timeA = a.expiresAt ? new Date(a.expiresAt).getTime() : Infinity;
+    const timeB = b.expiresAt ? new Date(b.expiresAt).getTime() : Infinity;
+
+    return timeA - timeB;
+  });
+
   return (
     <>
     <Nav />
@@ -353,7 +366,7 @@ const handleClaim = async (playerQuestId: number) => {
               </div>
             </div>
             {/* LISTA DE MISSÕES EMPILHADAS */}
-            {filteredQuests.length === 0 ? (
+            {sortedQuests.length === 0 ? (
               <div className="text-center py-20 bg-zinc-900/50 border border-zinc-800 border-dashed">
                 <Star className="w-12 h-12 text-zinc-700 mx-auto mb-4" />
                 <h3 className="text-xl font-bold text-zinc-500 uppercase tracking-widest">Nenhuma Missão Encontrada</h3>
@@ -361,7 +374,7 @@ const handleClaim = async (playerQuestId: number) => {
               </div>
             ) : (
               <div className="flex flex-col gap-4">
-                {filteredQuests.map((quest) => {
+                {sortedQuests.map((quest) => {
                   const timeLeft = getTimeRemaining(quest.expiresAt);
                   const isExpiringSoon = timeLeft.includes('h') && !timeLeft.includes('d');
                   const myProgress = playerProgress.find(p => p.questId === quest.id);
@@ -370,122 +383,153 @@ const handleClaim = async (playerQuestId: number) => {
         ? 100 
         : Math.floor((myProgress.progress / quest.targetValue) * 100)) 
     : 0;
+    const isEvent = quest.rewardItem !== null ;
                   
                   return (
-                    <div key={quest.id} className="bg-zinc-900/60 border-l-4 border-l-transparent hover:border-l-avalon-cyan border border-zinc-800 p-5 flex flex-col md:flex-row gap-6 md:items-center transition-all group backdrop-blur-sm relative">
-                      
-                      {/* 1. SEÇÃO ESQUERDA: Info da Missão */}
-                      <div className="flex items-start gap-4 flex-1 w-full">
-                        <div className={`p-3 border shrink-0 ${myProgress ? 'bg-avalon-cyan/10 border-avalon-cyan/30 text-avalon-cyan' : 'bg-zinc-800 border-zinc-700 text-zinc-500'}`}>
-                          {getQuestIcon(quest.type)}
+                    <div key={quest.id} className="relative group pt-1 mt-2">
+                     {/* TAG DE EVENTO ESTÁTICA */}
+                     {isEvent && (
+                        <div className="absolute -top-2 left-4 bg-avalon-cyan border border-avalon-glow/50 text-avalon-black text-[10px] font-black tracking-[0.2em] uppercase px-3 py-1 rounded shadow-[0_0_15px_rgba(91,200,232,0.4)] z-10">
+                          ★ Evento ★
                         </div>
-                        
-                        <div className="flex flex-col">
-                          <h3 className="text-xl font-black uppercase italic tracking-tight text-zinc-100">
-                            {quest.title} 
-                          </h3>
-                          
-                          <p className="text-zinc-400 text-sm mt-1 max-w-sm leading-relaxed">
-                            {quest.description
-                                .replace('{TARGET}', quest.targetValue.toLocaleString('pt-BR'))
-                                .replace('{REWARD}', quest.rewardCredits ? `${quest.rewardCredits.toLocaleString('pt-BR')} CR` : '0')
-                            }
-                          </p>
+                      )}
 
-                          <div className="flex flex-wrap items-center gap-2 mt-3">
-                            <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded bg-zinc-950 border border-zinc-800/80 text-xs font-mono text-zinc-300 shadow-inner">
-                              <Target className="w-3.5 h-3.5 text-avalon-cyan/70" />
-                              Meta: 
-                              {quest.type === 'ZOMBIE_DAMAGE' && ` ${quest.targetValue.toLocaleString('pt-BR')} de Dano`}
-                              {quest.type === 'BOSS_DAMAGE' && ` ${quest.targetValue.toLocaleString('pt-BR')} Hits`}
-                              {quest.type === 'PLAYTIME' && ` ${quest.targetValue.toLocaleString('pt-BR')} Minutos`}
-                              {quest.type === 'ZOMBIE_TANK' && ` ${quest.targetValue.toLocaleString('pt-BR')} Dano Absorvido`}
-                              {quest.type === 'ZOMBIE_INFECT' && ` ${quest.targetValue.toLocaleString('pt-BR')} Infecções`}
-                              {quest.type === 'ROUNDS_SURVIVED' && ` ${quest.targetValue.toLocaleString('pt-BR')} Rounds Ganhos (CT)`}
-                            </span>
+                      {/* CARD PRINCIPAL COM EFEITO FADE AVALON-CYAN NA ESQUERDA */}
+                      <div className={`relative z-0 p-5 flex flex-col md:flex-row gap-6 md:items-center transition-all backdrop-blur-sm overflow-hidden rounded border
+                        ${isEvent 
+                          ? 'bg-zinc-900/60 border-l-4 border-l-avalon-cyan border-avalon-cyan/20 shadow-[0_0_25px_rgba(91,200,232,0.05)] after:absolute after:inset-0 after:w-[80%] after:bg-gradient-to-r after:from-avalon-cyan/10 after:to-transparent after:z-[-1]' 
+                          : 'bg-zinc-900/60 border-l-4 border-l-transparent hover:border-l-avalon-cyan border border-zinc-800'
+                        }`}
+                      >
+                        
+                        {/* 1. SEÇÃO ESQUERDA: Info da Missão */}
+                        <div className="flex items-start gap-4 flex-1 lg:w-1/2 w-full mt-2 md:mt-0 relative z-10">
+                          <div className={`p-3 border shrink-0 
+                            ${myProgress ? 'bg-avalon-cyan/10 border-avalon-cyan/30 text-avalon-cyan' : 'bg-zinc-800 border-zinc-700 text-zinc-500'}
+                            ${isEvent && !myProgress ? 'bg-avalon-cyan/10 border-avalon-cyan/30 text-avalon-cyan shadow-[0_0_10px_rgba(91,200,232,0.2)]' : ''}`
+                          }>
+                            {getQuestIcon(quest.type)}
+                          </div>
+                          
+                          <div className="flex flex-col w-full">
+                            <h3 className={`text-xl font-black uppercase italic tracking-tight 
+                              ${isEvent ? 'text-purple pglow-text' : 'text-zinc-100'}`
+                            }>
+                              {quest.title} 
+                            </h3>
+                            
+                            <p className="text-zinc-400 text-sm mt-1 leading-relaxed">
+                              {quest.description
+                                  .replace('{TARGET}', quest.targetValue.toLocaleString('pt-BR'))
+                                  .replace('{REWARD}', quest.rewardCredits ? `${quest.rewardCredits.toLocaleString('pt-BR')} CR` : '0')
+                              }
+                            </p>
+
+                            <div className="flex flex-wrap items-center gap-2 mt-3">
+                              <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded bg-zinc-950 border border-zinc-800/80 text-xs font-mono text-zinc-300 shadow-inner">
+                                <Target className={`w-3.5 h-3.5 text-avalon-cyan`} />
+                                Meta: 
+                                {quest.type === 'ZOMBIE_DAMAGE' && ` ${quest.targetValue.toLocaleString('pt-BR')} de Dano`}
+                                {quest.type === 'BOSS_DAMAGE' && ` ${quest.targetValue.toLocaleString('pt-BR')} Hits`}
+                                {quest.type === 'PLAYTIME' && ` ${quest.targetValue.toLocaleString('pt-BR')} Minutos`}
+                                {quest.type === 'ZOMBIE_TANK' && ` ${quest.targetValue.toLocaleString('pt-BR')} Dano Absorvido`}
+                                {quest.type === 'ZOMBIE_INFECT' && ` ${quest.targetValue.toLocaleString('pt-BR')} Infecções`}
+                                {quest.type === 'ROUNDS_SURVIVED' && ` ${quest.targetValue.toLocaleString('pt-BR')} Rounds Ganhos (CT)`}
+                              </span>
+                            </div>
                           </div>
                         </div>
-                      </div>
 
-                      {/* 2. SEÇÃO CENTRAL: Timer e Progresso */}
-                      <div className="flex-1 w-full md:px-8 md:border-x border-zinc-800 flex flex-col justify-center py-2 md:py-0">
-                        <div className="flex justify-between items-end mb-2">
-                          <span className={`text-[10px] font-bold uppercase tracking-widest flex items-center gap-1.5 ${isExpiringSoon ? 'text-red-400' : 'text-zinc-500'}`}>
-                            <Clock className="w-3 h-3"/> {timeLeft}
-                          </span>
-                          {myProgress && (
-                            <span className="text-xs font-mono text-avalon-cyan font-bold">
-                              {myProgress.progress.toLocaleString('pt-BR')} <span className="text-zinc-600">/ {quest.targetValue.toLocaleString('pt-BR')}</span>
+                        {/* 2. SEÇÃO CENTRAL: Timer e Progresso (Width Reduzido com lg:w-1/4) */}
+                        <div className="lg:w-1/4 w-full md:px-6 md:border-x border-zinc-800/50 flex flex-col justify-center py-2 md:py-0 relative z-10 shrink-0">
+                          <div className="flex justify-between items-end mb-2">
+                            <span className={`text-[10px] font-bold uppercase tracking-widest flex items-center gap-1.5 
+                              ${isEvent ? 'text-avalon-cyan' : (isExpiringSoon ? 'text-red-400' : 'text-zinc-500')}`
+                            }>
+                              <Clock className="w-3 h-3"/> {timeLeft}
+                            </span>
+                            {myProgress && (
+                              <span className="text-xs font-mono text-avalon-cyan font-bold">
+                                {myProgress.progress.toLocaleString('pt-BR')} <span className="text-zinc-600">/ {quest.targetValue.toLocaleString('pt-BR')}</span>
+                              </span>
+                            )}
+                          </div>
+                          
+                          {myProgress ? (
+                            <div className="w-full bg-zinc-950 h-2 border border-zinc-800/50 relative overflow-hidden">
+                              <div className={`h-full transition-all duration-700 ${isEvent ? 'bg-gradient-to-r from-avalon-cyan to-avalon-glow shadow-[0_0_15px_rgba(91,200,232,0.4)]' : 'bg-avalon-cyan shadow-[0_0_10px_rgba(91,200,232,0.3)]'}`} style={{ width: `${percentage}%` }} />
+                            </div>
+                          ) : (
+                            <div className="w-full bg-zinc-950/50 h-2 border border-zinc-800 border-dashed" />
+                          )}
+                        </div>
+
+                        {/* 3. SEÇÃO DIREITA: Recompensa e Ação (Width Fixado e Alinhado) */}
+                        <div className="lg:w-1/4 w-full shrink-0 flex flex-row md:flex-col items-center md:items-end justify-between md:justify-center gap-3 relative z-10">
+                          <div className="flex flex-col items-end gap-1">
+                            <div className={`flex items-center gap-1.5 font-mono font-bold px-3 py-1.5 border text-sm transition-colors duration-300 ${
+                              myProgress?.status === 'CLAIMED'
+                                ? 'text-zinc-500 bg-zinc-800/40 border-zinc-700/50' 
+                                : 'text-green-400 bg-green-500/5 border-green-500/20' 
+                            }`}>
+                              <Coins className="w-4 h-4" /> {quest.rewardCredits?.toLocaleString('pt-BR')} CR
+                            </div>
+
+                            {isEvent && (
+                              <div className="text-[9px] font-mono font-bold uppercase text-purple-400 border border-purple-500/30 bg-purple-500/10 px-2 py-0.5 mt-1 rounded">
+                                + Item Exclusivo!
+                              </div>
+                            )}
+                          </div>
+                          
+                          {!myProgress ? (
+                            <button 
+                              onClick={() => handleStartQuest(quest.id)}
+                              disabled={actionLoading === quest.id} 
+                              className={`w-full md:w-auto font-bold py-2 px-6 uppercase text-[10px] tracking-[0.2em] border transition-all flex items-center justify-center gap-2 ${
+                                actionLoading === quest.id 
+                                  ? 'bg-zinc-800 border-zinc-700 text-zinc-500 cursor-not-allowed' 
+                                  : 'bg-zinc-800 hover:bg-avalon-cyan hover:text-black hover:border-avalon-cyan text-zinc-300 border-zinc-700'
+                              }`}
+                            >
+                              {actionLoading === quest.id ? (
+                                <><Loader2 className="w-3 h-3 animate-spin" /> Processando</>
+                              ) : (
+                                <><Play className="w-3 h-3" /> Iniciar missão</>
+                              )}
+                            </button>
+                          ) : myProgress.status === 'COMPLETED' ? (
+                            <button 
+                              onClick={() => handleClaim(myProgress.id)}
+                              disabled={actionLoading === quest.id}
+                              className={`w-full md:w-auto font-black py-2 px-6 uppercase text-[10px] tracking-[0.2em] transition-all flex items-center justify-center gap-2 ${
+                                actionLoading === quest.id
+                                  ? 'bg-green-500/50 text-black/50 cursor-not-allowed'
+                                  : 'bg-green-500 hover:bg-green-400 text-black shadow-[0_0_15px_rgba(34,197,94,0.3)] animate-pulse'
+                              }`}
+                            >
+                              {actionLoading === quest.id ? (
+                                <><Loader2 className="w-3 h-3 animate-spin" /> Processando...</>
+                              ) : (
+                                'Resgatar Prêmio'
+                              )}
+                            </button>
+                          ) : myProgress.status === 'PENDING_DELIVERY' ? (
+                            <span className="w-full md:w-auto text-center md:text-right text-[10px] text-yellow-500 uppercase font-bold py-2 tracking-widest animate-pulse flex items-center justify-center md:justify-end gap-1">
+                              <Clock className="w-3 h-3" /> Enviando ao CS:GO...
+                            </span>
+                          ) : myProgress.status === 'CLAIMED' ? (
+                            <span className="w-full md:w-auto text-center md:text-right text-[12px] text-zinc-200 uppercase font-black py-2 tracking-widest flex items-center justify-center md:justify-end gap-1.5 drop-shadow-[0_0_8px_rgba(34,211,238,0.2)]">
+                              <LucideCheck className="w-4 h-4 text-avalon-cyan" /> MISSÃO CONCLUÍDA!
+                            </span>
+                          ) : (
+                            <span className="w-full md:w-auto text-center md:text-right text-[12px] text-zinc-500 uppercase font-bold py-2 tracking-widest">
+                              Em Progresso ({Math.round(percentage)}%)
                             </span>
                           )}
                         </div>
-                        
-                        {myProgress ? (
-                          <div className="w-full bg-zinc-950 h-2 border border-zinc-800/50">
-                            <div className="bg-avalon-cyan h-full shadow-[0_0_10px_rgba(91,200,232,0.3)] transition-all duration-700" style={{ width: `${percentage}%` }} />
-                          </div>
-                        ) : (
-                          <div className="w-full bg-zinc-950/50 h-2 border border-zinc-800 border-dashed" />
-                        )}
-                      </div>
 
-                      {/* 3. SEÇÃO DIREITA: Recompensa e Ação */}
-                      <div className="w-full md:w-48 shrink-0 flex flex-row md:flex-col items-center md:items-end justify-between md:justify-center gap-3">
-                        <div className={`flex items-center gap-1.5 font-mono font-bold px-3 py-1.5 border text-sm transition-colors duration-300 ${
-    myProgress?.status === 'CLAIMED'
-      ? 'text-zinc-500 bg-zinc-800/40 border-zinc-700/50' 
-      : 'text-green-400 bg-green-500/5 border-green-500/20' 
-  }`}>
-    <Coins className="w-4 h-4" /> {quest.rewardCredits?.toLocaleString('pt-BR')} CR
-  </div>
-                        
-                        {!myProgress ? (
-                         <button 
-      onClick={() => handleStartQuest(quest.id)}
-      disabled={actionLoading === quest.id} 
-      className={`w-full md:w-auto font-bold py-2 px-6 uppercase text-[10px] tracking-[0.2em] border transition-all flex items-center justify-center gap-2 ${
-        actionLoading === quest.id 
-          ? 'bg-zinc-800 border-zinc-700 text-zinc-500 cursor-not-allowed' 
-          : 'bg-zinc-800 hover:bg-avalon-cyan hover:text-black hover:border-avalon-cyan text-zinc-300 border-zinc-700'
-      }`}
-    >
-      {actionLoading === quest.id ? (
-        <><Loader2 className="w-3 h-3 animate-spin" /> Processando</>
-      ) : (
-        <><Play className="w-3 h-3" /> Iniciar missão</>
-      )}
-    </button>
-                        ) : myProgress.status === 'COMPLETED' ? (
-                          <button 
-                            onClick={() => handleClaim(myProgress.id)}
-                            disabled={actionLoading === quest.id}
-                            className={`w-full md:w-auto font-black py-2 px-6 uppercase text-[10px] tracking-[0.2em] transition-all flex items-center justify-center gap-2 ${
-        actionLoading === quest.id
-          ? 'bg-green-500/50 text-black/50 cursor-not-allowed'
-          : 'bg-green-500 hover:bg-green-400 text-black shadow-[0_0_15px_rgba(34,197,94,0.3)] animate-pulse'
-      }`}
-    >
-                           {actionLoading === quest.id ? (
-        <><Loader2 className="w-3 h-3 animate-spin" /> Solicitando...</>
-      ) : (
-        'Resgatar Prêmio'
-      )}
-    </button>
-                        ) : myProgress.status === 'PENDING_DELIVERY' ? (
-                          <span className="w-full md:w-auto text-center md:text-right text-[10px] text-yellow-500 uppercase font-bold py-2 tracking-widest animate-pulse flex items-center justify-center md:justify-end gap-1">
-                            <Clock className="w-3 h-3" /> Enviando ao CS:GO...
-                          </span>
-                        ) : myProgress.status === 'CLAIMED' ? (
-                          <span className="w-full md:w-auto text-center md:text-right text-[12px] text-zinc-200 uppercase font-black py-2 tracking-widest flex items-center justify-center md:justify-end gap-1.5 drop-shadow-[0_0_8px_rgba(34,211,238,0.2)]">
-      <LucideCheck className="w-4 h-4 text-avalon-cyan" /> MISSÃO CONCLUÍDA!
-    </span>
-                        ) : (
-                          <span className="w-full md:w-auto text-center md:text-right text-[12px] text-zinc-500 uppercase font-bold py-2 tracking-widest">
-                            Em Progresso ({Math.round(percentage)}%)
-                          </span>
-                        )}
                       </div>
-
                     </div>
                   );
                 })}

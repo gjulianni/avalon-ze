@@ -16,6 +16,7 @@ export default {
           snow: '#ffffff',
           ice: '#a8d4f0',
           cyan: '#5bc8e8',
+          tr: '#cbba7b',
           glow: '#3aafd4',
           steel: '#6b7a8d',
           mist: '#3a4455',
